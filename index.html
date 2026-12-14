@@ -301,6 +301,14 @@ table.mini th,table.mini td{padding:3px 8px;text-align:left;position:static;curs
 .dlg .body{padding:12px 14px;overflow-y:auto;display:flex;flex-direction:column;gap:10px;min-height:0}
 .dlg footer{display:flex;gap:8px;justify-content:flex-end;padding:10px 14px;border-top:1px solid var(--line);flex-wrap:wrap}
 .dlg footer .left{margin-right:auto}
+.gate .g-lead{line-height:1.6}
+.ind-item.ind-vip{border:1px dashed color-mix(in srgb,var(--accent) 60%,var(--line));border-radius:6px;cursor:pointer}
+.gate .g-steps{margin:0;padding-left:20px;display:grid;gap:6px;line-height:1.55}
+.gate .g-steps a{color:var(--accent);white-space:nowrap}
+.gate .g-row{display:flex;gap:8px}.gate .g-row select{flex:0 0 120px}.gate .g-row input{flex:1;min-width:0;font-size:15px}
+.gate .g-msg{min-height:18px;font-size:12.5px;line-height:1.55}.gate .g-msg.neg{color:var(--down)}
+.gate .mono,.dlg .mono{font-family:var(--f-mono)}
+#indBtn.locked::after,#views button.locked::after{content:"🔒";font-size:10px;margin-left:3px;vertical-align:1px}
 .dlg .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .dlg input[type=color]{padding:2px;height:34px}
 .dlg .chk{flex-direction:row;align-items:center;gap:8px;color:var(--fg)}
@@ -438,6 +446,17 @@ body.pane .top .tb,body.pane .top .sym-btn{font-size:12px}
 .ob-ratio i{position:absolute;left:0;top:0;bottom:0;background:color-mix(in srgb,var(--up) 38%,transparent)}
 .ob-ratio em{position:relative;font-style:normal;padding:0 4px;white-space:nowrap}
 .ob-t{flex:1 1 0;overflow-y:auto;min-height:60px}
+.ob-th.l4,.ob-r.l4{grid-template-columns:1.15fr .95fr .95fr .95fr}
+.ob-r .e{text-align:right;position:relative}.ob-r .e:not(.pos):not(.neg){color:var(--muted)}
+.ob-x{border:1px solid var(--line);background:transparent;color:var(--muted);font:11px var(--f-body);border-radius:5px;padding:2px 6px;cursor:pointer}
+.ob-x:hover{color:var(--fg)}
+.ob-flow{padding:5px 8px 6px;border-bottom:1px solid var(--line);flex:none;display:grid;gap:4px}
+.of-row{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:6px;align-items:baseline;font:10.5px var(--f-body);color:var(--muted)}
+.of-row b{font:600 12.5px var(--f-mono);text-align:right}.of-row small{font-size:9.5px;opacity:.8}
+.of-row:last-child{grid-template-columns:auto 1fr auto}.of-row:last-child .dim{text-align:right;white-space:nowrap}
+.of-bar{position:relative;height:14px;border-radius:3px;background:color-mix(in srgb,var(--down) 32%,transparent);overflow:hidden;display:flex;justify-content:space-between;align-items:center;font:10px var(--f-body)}
+.of-bar i{position:absolute;left:0;top:0;bottom:0;background:color-mix(in srgb,var(--up) 40%,transparent)}
+.of-bar em{position:relative;font-style:normal;padding:0 5px}
 .ob-tr{height:17px}
 .ob-tr span:first-child{color:var(--muted)}
 .ob-tr.big{background:color-mix(in srgb,var(--accent) 14%,transparent);font-weight:700}
@@ -2659,13 +2678,120 @@ const ICON = (() => {
 })();
 
 // ============================================================
+// gate.js — TOP2 회원 잠금 (members.json 의 lock 이 true 일 때)
+//   회원(uids) = 추천 코드로 가입한 거래소 UID가 확인된 사람 → 기본 지표 74종
+//   승인 회원(vip) = 운영자가 따로 승인한 사람 → TOP2 실전 지표(아래 SECRET)·EMA/MA 450·2000·스캐너까지
+//   lock 이 false 면 잠금 꺼짐 (누구나 전부)
+// 회원 목록: 저장소의 members.json (UID 자체가 아니라 SHA-256 지문만 올림 · 관리자 도구로 만듦)
+// 주의: 브라우저 안에서 하는 확인이라 개발자 도구를 다룰 줄 아는 사람은 우회할 수 있음 (가벼운 잠금)
+// ============================================================
+const GATE = (() => {
+  const CFG = {
+    lists: ['https://slagood2-lang.github.io/mychat/members.json', 'members.json'],
+    telegram: 'https://t.me/brainhet1',
+    home: 'https://wandering-frog-0927.slagood2.workers.dev/#home',
+    code: '2pro1',
+    free: ['vol'],                       // 잠그지 않는 지표
+    secret: ['fbb', 'nwe', 'td', 'autofib', 'zones', 'wt'],   // 승인 회원만 (운영자가 쓰는 지표)
+    secretLen: [450, 2000],              // 이 길이의 EMA·MA도 승인 회원만 (운영자 설정)
+    exchanges: ['Crypfine', 'OrangeX', 'OKX', 'Binance'],
+  };
+  const KEY = 'top2.member';
+  // 잠금 창 언어: TOP2 홈페이지에서 열면 ?lang=en|ko 를 따라감 (그 밖엔 한국어)
+  let lang = 'ko';
+  try { const q = new URLSearchParams(location.search).get('lang'); if (q === 'en' || q === 'ko') { lang = q; localStorage.setItem('top2.lang', q); } else if (localStorage.getItem('top2.lang') === 'en') lang = 'en'; } catch {}
+  const L = (ko, en) => lang === 'en' ? en : ko;
+  let ok = false, open = false, lvl = 0, vipSet = new Set(), me = null, list = null, listAt = 0, listErr = '', subs = [];   // open = members.json 의 "lock": false → 잠금 꺼짐 (누구나)
+  try { me = JSON.parse(localStorage.getItem(KEY) || 'null'); if (me && me.h) { ok = true; lvl = me.lvl === 2 ? 2 : 1; } } catch {}
+  const norm = s => String(s || '').trim().toLowerCase().replace(/[^0-9a-z]/g, '');   // 띄어쓰기·- 등은 빼고 숫자·영문만
+  // SHA-256 (crypto.subtle이 없는 http 주소에서도 되게 직접 계산하는 것도 둠)
+  function sha256js(str) {
+    const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2];
+    const b = new TextEncoder().encode(str), l = b.length, n = ((l + 9 + 63) >> 6) << 6, m = new Uint8Array(n);
+    m.set(b); m[l] = 0x80; const dv = new DataView(m.buffer); dv.setUint32(n - 4, l * 8); dv.setUint32(n - 8, Math.floor(l / 0x20000000));
+    let h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]; const w = new Uint32Array(64);
+    const r = (x, y) => (x >>> y) | (x << (32 - y));
+    for (let o = 0; o < n; o += 64) {
+      for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+      for (let i = 16; i < 64; i++) { const s0 = r(w[i - 15], 7) ^ r(w[i - 15], 18) ^ (w[i - 15] >>> 3), s1 = r(w[i - 2], 17) ^ r(w[i - 2], 19) ^ (w[i - 2] >>> 10); w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0; }
+      let [a, bb, c, d, e, f, g, hh] = h;
+      for (let i = 0; i < 64; i++) {
+        const t1 = (hh + (r(e, 6) ^ r(e, 11) ^ r(e, 25)) + ((e & f) ^ (~e & g)) + K[i] + w[i]) | 0, t2 = ((r(a, 2) ^ r(a, 13) ^ r(a, 22)) + ((a & bb) ^ (a & c) ^ (bb & c))) | 0;
+        hh = g; g = f; f = e; e = (d + t1) | 0; d = c; c = bb; bb = a; a = (t1 + t2) | 0;
+      }
+      h = h.map((x, i) => (x + [a, bb, c, d, e, f, g, hh][i]) | 0);
+    }
+    return h.map(x => (x >>> 0).toString(16).padStart(8, '0')).join('');
+  }
+  async function hash(uid) {
+    const s = 'top2:' + norm(uid);
+    try { if (crypto.subtle) { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)); return [...new Uint8Array(d)].map(x => x.toString(16).padStart(2, '0')).join(''); } } catch {}
+    return sha256js(s);
+  }
+  async function loadList(force) {
+    if (list && !force && Date.now() - listAt < 60000) return list;
+    for (const u of CFG.lists) {
+      try {
+        const r = await fetch(u + (u.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const j = await r.json(); const arr = Array.isArray(j) ? j : j.uids || [];
+        list = new Set(arr.map(x => String(x).toLowerCase())); listAt = Date.now(); listErr = '';
+        vipSet = new Set((Array.isArray(j) ? [] : j.vip || []).map(x => String(x).toLowerCase()));
+        const was = stateKey(); open = !Array.isArray(j) && j.lock === false; if (was !== stateKey()) emit();
+        return list;
+      } catch (e) { listErr = e.message || String(e); }
+    }
+    return null;
+  }
+  const stateKey = () => (ok || open) + ':' + (lvl >= 2 || open);
+  const emit = () => { for (const f of subs) try { f(ok); } catch (e) { console.error(e); } };
+  function set(v, info) {
+    const was = stateKey(); ok = !!v; me = ok ? info : null; lvl = ok ? (info.lvl === 2 ? 2 : 1) : 0;
+    try { if (ok) localStorage.setItem(KEY, JSON.stringify(info)); else localStorage.removeItem(KEY); } catch {}
+    if (was !== stateKey()) emit();
+  }
+  // 저장된 UID가 아직 목록에 있는지 다시 확인 (목록에서 빼면 잠김 · 목록을 못 받으면 저장된 것을 믿음)
+  async function recheck() {
+    const L = await loadList(true); if (!L || !me || !me.h) return ok || open;
+    const nl = vipSet.has(me.h) ? 2 : L.has(me.h) ? 1 : 0;
+    if (!nl) set(false, null); else if (nl !== lvl) set(true, { ...me, lvl: nl });
+    return ok || open;
+  }
+  // UID 확인: 'ok' · 'no' (목록에 없음) · 'err' (목록을 못 받음)
+  async function verify(uid, ex) {
+    const u = norm(uid); if (!u) return 'empty';
+    const h = await hash(u), L = await loadList(true);
+    if (!L) return 'err';
+    const nl = vipSet.has(h) ? 2 : L.has(h) ? 1 : 0;
+    if (!nl) return 'no';
+    set(true, { h, ex: ex || '', tail: u.slice(-4), at: Date.now(), lvl: nl }); return nl === 2 ? 'vip' : 'ok';
+  }
+  return { CFG, hash, verify, recheck, sha256js, norm, L, get lang() { return lang; },
+    get ok() { return ok || open; }, get vip() { return lvl >= 2 || open; }, get open() { return open && !ok; }, get me() { return me; }, get listErr() { return listErr; },
+    ind: type => ok || open || CFG.free.includes(type),
+    secretType: type => CFG.secret.includes(type),
+    secretInst: inst => CFG.secret.includes(inst.type) || ((inst.type === 'ma' || inst.type === 'ema') && CFG.secretLen.includes(+(inst.p && inst.p.len))),
+    show(inst) { return (ok || open || CFG.free.includes(inst.type)) && (lvl >= 2 || open || !this.secretInst(inst)); },
+    onChange: f => subs.push(f),
+    logout() { set(false, null); } };
+})();
+
+// ============================================================
 // orderbook.js — 호가·체결 (바이낸스 선물·현물 공개 웹소켓 · 키 없이 읽기만, 주문 기능 없음)
 // 호가: 처음에 1000단계 스냅샷을 받고 변경분을 이어 붙임 · 체결: aggTrade
+// 누적 체결: 1분봉의 「시장가 매수 수량(taker buy)」으로 최근 24시간을 먼저 채우고, 그 뒤는 실시간 체결을 더함
+//   매수 = 시장가로 산 체결(매도 호가를 먹음) · 매도 = 시장가로 판 체결(매수 호가를 먹음)
+// 호가 줄별 체결: 최근 체결 1000건 + 이 화면을 연 뒤 체결을 가격별로 모아 그 호가 줄에 표시
 // ============================================================
 const OB = (() => {
-  const ROWS = 14, MAXT = 60;
+  const ROWS = 14, MAXT = 60, MIN = 60000, KEEP = 1440;
   let key = null, ep = null, el = null, stops = [], bids = new Map(), asks = new Map(), trades = [], timer = 0, dirty = false, state = '', lastId = 0, buf = null;
-  let opt = { g: 0, unit: 'usd', min: 0 };
+  // flow: 분(시작 시각 ms) → { bq, sq, bu, su, n } (bq·sq 코인 수량 · bu·su USDT) · pxv: 가격 → { b, s } 코인 수량 · sess: 연 뒤 합계
+  let flow = new Map(), pxv = new Map(), sess = null, tbuf = null, maxA = 0, flowState = '';
+  let opt = { g: 0, unit: 'usd', min: 0, win: 5, px: 1 };
   try { opt = { ...opt, ...JSON.parse(localStorage.getItem('mc.ob') || '{}') }; } catch {}
   const saveOpt = () => { try { localStorage.setItem('mc.ob', JSON.stringify(opt)); } catch {} };
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
@@ -2718,21 +2844,77 @@ const OB = (() => {
       state = ''; dirty = true;
     } catch (e) { if (forKey !== key) return; buf = null; state = '호가를 불러오지 못했습니다 (' + e.message + '). 30초 뒤 다시 시도합니다.'; dirty = true; }
   }
+  // ---------------- 누적 체결 ----------------
+  const zero = () => ({ bq: 0, sq: 0, bu: 0, su: 0, n: 0 });
+  function addFlow(tr) {
+    const m = Math.floor(tr.t / MIN) * MIN, b = flow.get(m) || zero(), u = tr.p * tr.q;
+    if (tr.sell) { b.sq += tr.q; b.su += u; } else { b.bq += tr.q; b.bu += u; } b.n++; flow.set(m, b);
+  }
+  function addPx(tr) { const k = String(tr.p), v = pxv.get(k) || { b: 0, s: 0 }; if (tr.sell) v.s += tr.q; else v.b += tr.q; pxv.set(k, v); }
+  function addTrade(tr) {
+    trades.unshift(tr); if (trades.length > 400) trades.length = 400;
+    addFlow(tr); addPx(tr);
+    if (tr.sell) { sess.sq += tr.q; sess.su += tr.p * tr.q; } else { sess.bq += tr.q; sess.bu += tr.p * tr.q; } sess.n++;
+    if (tr.a > maxA) maxA = tr.a;
+    dirty = true;
+  }
+  function trim() { const cut = Math.floor(Date.now() / MIN) * MIN - (KEEP + 5) * MIN; for (const m of flow.keys()) if (m < cut) flow.delete(m); }
+  // 최근 24시간 1분봉(시장가 매수 수량 포함) + 최근 체결 1000건으로 먼저 채움. again = 끊겼다 다시 붙음 (봉만 다시 받음)
+  async function backfill(forKey, again) {
+    if (!again) tbuf = tbuf || [];
+    const base = ep.fut ? 'https://fapi.binance.com/fapi/v1/' : 'https://api.binance.com/api/v3/';
+    const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); };
+    try {
+      const [K, T] = await Promise.all([get(base + 'klines?symbol=' + ep.id + '&interval=1m&limit=' + KEEP), again ? null : get(base + 'aggTrades?symbol=' + ep.id + '&limit=1000').catch(() => [])]);
+      if (forKey !== key) return;
+      const F = new Map();
+      for (const k of K) { const v = +k[5], q = +k[7], tb = +k[9], tq = +k[10]; F.set(+k[0], { bq: tb, sq: Math.max(0, v - tb), bu: tq, su: Math.max(0, q - tq), n: +k[8] || 0 }); }
+      const curM = Math.floor(Date.now() / MIN) * MIN;
+      if (T) {
+        const tr = T.map(x => ({ p: +x.p, q: +x.q, t: +x.T, sell: !!x.m, a: +x.a })).sort((a, b) => a.a - b.a);
+        for (const x of tr) { addPx(x); if (x.a > maxA) maxA = x.a; }
+        trades = tr.slice().reverse().concat(trades.filter(x => x.a > maxA)).slice(0, 400);
+        // 지금 분을 체결 1000건이 다 덮으면 그 체결로 정확히 다시 셈 (봉과 체결이 겹쳐 두 번 세는 것 방지)
+        if (tr.length && tr[0].t < curM) {
+          const b = zero(); for (const x of tr) if (x.t >= curM) { const u = x.p * x.q; if (x.sell) { b.sq += x.q; b.su += u; } else { b.bq += x.q; b.bu += u; } b.n++; }
+          F.set(curM, b);
+        }
+      }
+      flow = F;
+      const q = tbuf || []; tbuf = null;
+      for (const x of q) if (x.a > maxA) addTrade(x);
+      flowState = ''; dirty = true;
+    } catch (e) {
+      if (forKey !== key) return;
+      const q = tbuf || []; tbuf = null; for (const x of q) addTrade(x);
+      flowState = '지난 체결을 불러오지 못해 연 뒤부터 셉니다 (' + e.message + ')'; dirty = true;
+    }
+  }
+  function sumFlow(win) {
+    if (!win) return { ...sess, from: sess.at };
+    const from = Math.floor(Date.now() / MIN) * MIN - (win - 1) * MIN, o = zero(); let first = Infinity;
+    for (const [m, b] of flow) if (m >= from) { o.bq += b.bq; o.sq += b.sq; o.bu += b.bu; o.su += b.su; o.n += b.n; if (m < first) first = m; }
+    o.from = first; return o;
+  }
+
   function start(k) {
     el = document.getElementById('obPanel'); if (!el) return;
     if (k === key && stops.length) { dirty = true; return; }
     stop(); key = k; ep = endpoints(k); bids = new Map(); asks = new Map(); trades = []; lastId = 0;
+    flow = new Map(); pxv = new Map(); sess = { ...zero(), at: Date.now() }; tbuf = null; maxA = 0; flowState = '';
     if (!ep) { el.innerHTML = '<div class="empty">이 종목은 호가·체결을 볼 수 없습니다.<br>바이낸스 선물·현물 종목에서 볼 수 있습니다.</div>'; return; }
     state = '호가 불러오는 중…'; buf = [];
     const mine = k;
     stops.push(sock(ep.depth, m => { if (mine !== key || m.e !== 'depthUpdate') return; if (buf) buf.push(m); else apply(m); }, () => { if (mine === key && lastId) snapshot(mine); }));
+    let opened = 0;
+    tbuf = [];
     stops.push(sock(ep.trade, m => {
       if (mine !== key || m.e !== 'aggTrade') return;
-      const tr = { p: +m.p, q: +m.q, t: m.T, sell: !!m.m };
-      trades.unshift(tr); if (trades.length > 400) trades.length = 400;
-      dirty = true;
-    }));
-    snapshot(mine);
+      const tr = { p: +m.p, q: +m.q, t: m.T, sell: !!m.m, a: +m.a || 0 };
+      if (tbuf) tbuf.push(tr); else if (!(tr.a && tr.a <= maxA)) addTrade(tr);   // 최근 체결로 이미 센 것은 건너뜀
+    }, () => { if (mine === key && opened++) backfill(mine, true); }));
+    snapshot(mine); backfill(mine);
+    const trimT = setInterval(trim, 60000); stops.push(() => clearInterval(trimT));
     let snapAt = Date.now();
     const resync = setInterval(() => { if (mine !== key || document.hidden) return; if (state || Date.now() - snapAt > 120000) { snapAt = Date.now(); snapshot(mine); } }, 30000);
     stops.push(() => clearInterval(resync));
@@ -2754,21 +2936,32 @@ const OB = (() => {
       if (!(bb >= ba)) break;
       if (bids.get(bbK).t <= asks.get(baK).t) bids.delete(bbK); else asks.delete(baK);
     }
-    const B = [...agg(bids, false)].sort((a, b) => b[0] - a[0]).slice(0, ROWS).map(([k, q]) => ({ p: k * step, q }));
-    const A = [...agg(asks, true)].sort((a, b) => a[0] - b[0]).slice(0, ROWS).map(([k, q]) => ({ p: k * step, q }));
+    const B = [...agg(bids, false)].sort((a, b) => b[0] - a[0]).slice(0, ROWS).map(([k, q]) => ({ k, p: k * step, q }));
+    const A = [...agg(asks, true)].sort((a, b) => a[0] - b[0]).slice(0, ROWS).map(([k, q]) => ({ k, p: k * step, q }));
+    // 호가 줄별 체결: 매도 호가 줄은 (k-1, k] · 매수 호가 줄은 [k, k+1) 가격대. 두 줄에 다 걸리면 시장가 매수는 매도 호가 줄, 시장가 매도는 매수 호가 줄에
+    const aK = new Map(A.map(x => [x.k, x])), bK = new Map(B.map(x => [x.k, x]));
+    for (const x of A) { x.eb = 0; x.es = 0; } for (const x of B) { x.eb = 0; x.es = 0; }
+    const put = (r, b, sq, p) => { r.eb += b; r.es += sq; r.ebu = (r.ebu || 0) + b * p; r.esu = (r.esu || 0) + sq * p; };
+    for (const [ps, v] of pxv) {
+      const p = +ps, ra = aK.get(Math.ceil(p * inv - 1e-9)), rb = bK.get(Math.floor(p * inv + 1e-9));
+      if (ra && rb) { put(ra, v.b, 0, p); put(rb, 0, v.s, p); } else if (ra) put(ra, v.b, v.s, p); else if (rb) put(rb, v.b, v.s, p);
+    }
     return { B, A, bb, ba, step, tick };
   }
   function render() {
     if (!el || !ep) return;
     const { B, A, bb, ba, step, tick } = levels(), dec = decOf(step), tdec = decOf(tick), usd = opt.unit === 'usd';
+    const coin = ep.id.replace(/USDT$|USDC$/, '');
     const fpx = (p, d = dec) => p.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d });
     const amt = (p, q) => fq(usd ? p * q : q);
     let cb = 0, ca = 0; for (const x of B) { cb += usd ? x.p * x.q : x.q; x.c = cb; } for (const x of A) { ca += usd ? x.p * x.q : x.q; x.c = ca; }
     const mx = Math.max(cb, ca) || 1;
-    const row = (x, side) => `<div class="ob-r ${side}"><i style="width:${(x.c / mx * 100).toFixed(1)}%"></i><span class="p">${fpx(x.p)}</span><span>${amt(x.p, x.q)}</span><span>${fq(x.c)}</span></div>`;
+    const px = !!opt.px;
+    const ex = x => { const b = usd ? x.ebu || 0 : x.eb, sv = usd ? x.esu || 0 : x.es, t = b + sv; if (!t) return '<span class="e">·</span>';
+      return `<span class="e ${b >= sv ? 'pos' : 'neg'}" title="이 호가에서 체결 · 시장가 매수 ${fq(b)} · 시장가 매도 ${fq(sv)} (${usd ? 'USDT' : esc(coin)})">${fq(t)}</span>`; };
+    const row = (x, side) => `<div class="ob-r ${side}${px ? ' l4' : ''}"><i style="width:${(x.c / mx * 100).toFixed(1)}%"></i><span class="p">${fpx(x.p)}</span><span>${amt(x.p, x.q)}</span><span>${fq(x.c)}</span>${px ? ex(x) : ''}</div>`;
     const last = trades[0], prev = trades.find(t => t.p !== last?.p), dir = last && prev ? (last.p > prev.p ? 1 : -1) : 0;
     const tot = cb + ca, bp = tot ? Math.round(cb / tot * 100) : 50;
-    const coin = ep.id.replace(/USDT$|USDC$/, '');
     const lim = opt.min, shown = (lim ? trades.filter(t => t.p * t.q >= lim) : trades).slice(0, MAXT);
     const tm = t => { const d = new Date(t), z = n => String(n).padStart(2, '0'); return z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds()); };
     const sel = (id, v, list) => `<select data-o="${id}">${list.map(([a, b]) => `<option value="${a}"${String(a) === String(v) ? ' selected' : ''}>${b}</option>`).join('')}</select>`;
@@ -2776,19 +2969,40 @@ const OB = (() => {
     el.innerHTML = `<div class="ob-h"><b>호가</b>${sel('g', opt.g, STEPS.map((m, i) => [i, fpx(tick * m, decOf(tick * m))]))}
         <span class="ob-u"><button data-u="coin"${usd ? '' : ' class="on"'}>${esc(coin)}</button><button data-u="usd"${usd ? ' class="on"' : ''}>USDT</button></span></div>
       ${ep.note ? `<div class="ob-note">${esc(ep.note)}</div>` : ''}${state ? `<div class="ob-note">${esc(state)}</div>` : ''}
-      <div class="ob-th"><span>가격</span><span>${usd ? '금액' : '수량'}</span><span>누적</span></div>
+      <div class="ob-th${px ? ' l4' : ''}"><span>가격</span><span>${usd ? '금액' : '수량'}</span><span>누적</span>${px ? '<span title="이 호가 가격대에서 실제로 체결된 양 (최근 체결 1000건 + 연 뒤)">체결</span>' : ''}</div>
       <div class="ob-a">${A.slice().reverse().map(x => row(x, 'a')).join('')}</div>
       <div class="ob-mid"><b class="${dir > 0 ? 'pos' : dir < 0 ? 'neg' : ''}">${last ? fpx(last.p, tdec) + (dir > 0 ? ' ↑' : dir < 0 ? ' ↓' : '') : '-'}</b>
         <span class="dim">스프레드 ${isFinite(spread) ? fpx(spread, tdec) : '-'}</span>
         <span class="ob-ratio" title="보이는 ${ROWS}단계 매수·매도 잔량 비율"><i style="width:${bp}%"></i><em>매수 ${bp}%</em><em>매도 ${100 - bp}%</em></span></div>
       <div class="ob-b">${B.map(x => row(x, 'b')).join('')}</div>
+      ${flowHtml(usd, coin)}
       <div class="ob-h"><b>체결</b>${sel('min', opt.min, [[0, '전체'], [10000, '1만 USDT 이상'], [100000, '10만 USDT 이상'], [1000000, '100만 USDT 이상']])}</div>
       <div class="ob-th"><span>시각</span><span>가격</span><span>${usd ? '금액' : '수량'}</span></div>
       <div class="ob-t">${shown.length ? shown.map(t => `<div class="ob-tr${t.p * t.q >= 100000 ? ' big' : ''}"><span>${tm(t.t)}</span><span class="${t.sell ? 'neg' : 'pos'}">${fpx(t.p, tdec)}</span><span>${amt(t.p, t.q)}</span></div>`).join('') : `<div class="empty">${lim ? '기준 이상 체결이 아직 없습니다.' : '체결 기다리는 중…'}</div>`}</div>`;
   }
+  const WINS = [[1, '1분'], [5, '5분'], [15, '15분'], [60, '1시간'], [240, '4시간'], [1440, '24시간'], [0, '연 뒤']];
+  function flowHtml(usd, coin) {
+    const w = sumFlow(opt.win), B = usd ? w.bu : w.bq, S = usd ? w.su : w.sq, T = B + S, net = B - S, bp = T ? B / T * 100 : 50;
+    const u = usd ? 'USDT' : esc(coin), z = n => String(n).padStart(2, '0');
+    const since = isFinite(w.from) && w.from ? (d => z(d.getHours()) + ':' + z(d.getMinutes()))(new Date(w.from)) + '부터' : '';
+    const sel = `<select data-o="win" title="누적 기간 (1분봉 기준 · 지금 분 포함)">${WINS.map(([a, b]) => `<option value="${a}"${a === +opt.win ? ' selected' : ''}>${b}</option>`).join('')}</select>`;
+    return `<div class="ob-h"><b>누적 체결</b>${sel}<button class="ob-x" data-ob="px" title="호가 줄마다 체결량 보기/끄기">${opt.px ? '줄별 ✓' : '줄별'}</button><button class="ob-x" data-ob="reset" title="「연 뒤」 합계와 호가 줄별 체결을 0부터 다시">↺</button></div>
+      ${flowState ? `<div class="ob-note">${esc(flowState)}</div>` : ''}
+      <div class="ob-flow">
+        <div class="of-row"><span>매수 <small>시장가</small></span><b class="pos">${fq(B)}</b><span>매도 <small>시장가</small></span><b class="neg">${fq(S)}</b></div>
+        <div class="of-bar" title="매수 ${bp.toFixed(1)}% · 매도 ${(100 - bp).toFixed(1)}%"><i style="width:${bp.toFixed(1)}%"></i><em>${bp.toFixed(0)}%</em><em>${(100 - bp).toFixed(0)}%</em></div>
+        <div class="of-row"><span>순매수</span><b class="${net > 0 ? 'pos' : net < 0 ? 'neg' : ''}">${net > 0 ? '+' : net < 0 ? '−' : ''}${fq(Math.abs(net))}</b><span class="dim">${u} · ${w.n.toLocaleString('en-US')}건 ${since}</span></div>
+      </div>`;
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('#obPanel [data-ob]'); if (!b) return;
+    if (b.dataset.ob === 'px') { opt.px = opt.px ? 0 : 1; saveOpt(); }
+    if (b.dataset.ob === 'reset') { pxv = new Map(); sess = { ...zero(), at: Date.now() }; }
+    if (ep) render();
+  });
   document.addEventListener('change', e => { const s = e.target.closest && e.target.closest('#obPanel select[data-o]'); if (!s) return; opt[s.dataset.o] = +s.value; saveOpt(); s.blur(); if (ep) render(); });
   document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#obPanel [data-u]'); if (!b) return; opt.unit = b.dataset.u; saveOpt(); render(); });
-  return { start, stop, endpoints, get key() { return key; } };
+  return { start, stop, endpoints, get key() { return key; }, debug: () => ({ flow: [...flow], pxv: [...pxv], sess, maxA, trades: trades.length, sum: w => sumFlow(w) }) };
 })();
 
 // ============================================================
@@ -4117,6 +4331,7 @@ const CH = (() => {
     let pane = 1;
     for (const inst of layout) {
       const T = TYPES[inst.type]; if (!T) continue;
+      if (!GATE.show(inst)) continue;   // TOP2 회원 잠금 (거래량만 무료 · 실전 지표는 승인 회원만)
       if (!inst.visible) { handles.push({ inst, hidden: true }); continue; }
       const env = { pane: T.pane ? pane++ : 0 };
       try {
@@ -5360,21 +5575,100 @@ const UI = (() => {
     if (ev === 'select' || ev === 'tool') paintSelBar();
   }
 
+  // ---------------- TOP2 구독자 잠금 창 ----------------
+  const L = GATE.L;
+  function paintGate() {
+    const b = $('indBtn'); if (!b) return;
+    b.classList.toggle('locked', !GATE.ok); b.title = GATE.ok ? '지표 추가' : L('지표 (구독자 전용 · UID 입력)', 'Indicators (subscribers only · enter UID)');
+    const sb = document.querySelector('#views button[data-view="scan"]'); if (sb) sb.classList.toggle('locked', !GATE.vip);
+    const m = $('gateBadge'); if (m) { m.hidden = !GATE.ok; }
+  }
+  function gateChanged(on) {
+    paintGate(); CH.render(true);
+    if (!GATE.vip && ST.view === 'scan') setView('chart', true);
+    if (!GATE.open) toast(GATE.vip ? L('승인 회원 · TOP2 실전 지표와 스캐너까지 열렸습니다', 'Approved · TOP2 pro indicators and scanner unlocked')
+      : on ? L('구독 확인 완료 · 무료 TOP2 차트가 열렸습니다', 'Subscription confirmed · your free TOP2 chart is unlocked') : L('구독자 전용 · 지표는 UID 입력 후 볼 수 있어요', 'Subscribers only · enter your UID to see indicators'), 4500);
+  }
+  function askVip(d) {
+    const me = GATE.me || {}, C = GATE.CFG;
+    const text = L(`[TOP2 실전 지표 승인 요청]\n거래소: ${me.ex || ''}\nUID 끝자리: ${me.tail || ''}\n(전체 UID를 함께 보내 주세요)`, `[TOP2 pro indicators request]\nExchange: ${me.ex || ''}\nUID ends with: ${me.tail || ''}\n(please include your full UID)`);
+    try { navigator.clipboard.writeText(text).then(() => toast(L('요청 내용이 복사됐습니다 · 텔레그램에 붙여넣고 UID 전체를 적어 주세요', 'Request copied · paste it in Telegram with your full UID'), 5000), () => {}); } catch {}
+    window.open(C.telegram, '_blank', 'noopener'); d && d.close();
+  }
+  function gateDialog(what = '지표', need = 1) {
+    const C = GATE.CFG, W = { '지표': L('지표', 'indicators'), '스캐너': L('스캐너', 'scanner'), 'TOP2 실전 지표': L('TOP2 실전 지표', 'TOP2 pro indicators') }[what] || what;
+    if (need === 2 && GATE.ok && !GATE.vip) {
+      const me = GATE.me || {};
+      const d = openDlg(`<div class="in gate"><header>🔒 ${L('승인 회원 전용', 'Approved members only')} · ${esc(W)}<button class="ib" data-x>✕</button></header><div class="body">
+        <div class="g-lead">${L('TOP2 실전 지표와 스캐너는 운영자가 <b>따로 승인한 회원</b>만 볼 수 있어요.', 'TOP2 pro indicators and the scanner are only for <b>members approved by the operator</b>.')}<br><span class="dim">${L('지금 인증', 'Verified')}: UID ••••${esc(me.tail || '')}${me.ex ? ' · ' + esc(me.ex) : ''}</span></div>
+        <div class="dim">${L('텔레그램으로 요청하면, 승인 뒤 차트를 새로 열 때 자동으로 열립니다.', 'Request on Telegram. Once approved, they unlock the next time you open the chart.')}</div></div>
+        <footer><button class="btn" data-x>${L('닫기', 'Close')}</button><button class="btn primary" id="gVip">${L('텔레그램으로 승인 요청 ↗', 'Request on Telegram ↗')}</button></footer></div>`);
+      d.querySelector('#gVip').onclick = () => askVip(d);
+      return;
+    }
+    if (GATE.ok) {
+      const me = GATE.me || {};
+      if (GATE.open) { openDlg(`<div class="in"><header>${L('TOP2 구독', 'TOP2 subscription')}<button class="ib" data-x>✕</button></header><div class="body"><div>${L('지금은 잠금이 꺼져 있어 누구나 지표와 스캐너를 씁니다.', 'The lock is off right now, so everyone can use the indicators and scanner.')}</div></div><footer><button class="btn" data-x>${L('닫기', 'Close')}</button></footer></div>`); return; }
+      const d = openDlg(`<div class="in"><header>${L('TOP2 구독', 'TOP2 subscription')}<button class="ib" data-x>✕</button></header><div class="body">
+        <div>${L('확인된 UID', 'Verified UID')} <b class="mono">••••${esc(me.tail || '')}</b>${me.ex ? ` · ${esc(me.ex)}` : ''} · <b>${GATE.vip ? L('승인 회원', 'Approved') : L('구독자', 'Subscriber')}</b></div>
+        <div class="dim">${GATE.vip ? L('TOP2 실전 지표와 스캐너까지 모두 볼 수 있어요.', 'You can use the TOP2 pro indicators and scanner.') : L('TOP2 차트 지표를 무료로 볼 수 있어요. 실전 지표와 스캐너는 승인 회원 전용입니다.', 'Your free TOP2 chart indicators are unlocked. Pro indicators and the scanner are for approved members.')} ${L('공용 PC라면 다 쓴 뒤 인증을 풀어 주세요.', 'On a shared computer, sign out when you are done.')}</div></div>
+        <footer><button class="btn left" id="gOut">${L('이 브라우저에서 인증 풀기', 'Sign out on this browser')}</button><button class="btn" data-x>${L('닫기', 'Close')}</button></footer></div>`);
+      d.querySelector('#gOut').onclick = () => { d.close(); GATE.logout(); };
+      if (!GATE.vip) { const f = d.querySelector('footer'), b = document.createElement('button'); b.className = 'btn primary'; b.textContent = L('실전 지표 승인 요청 ↗', 'Request pro indicators ↗'); b.onclick = () => askVip(d); f.appendChild(b); }
+      return;
+    }
+    const d = openDlg(`<form class="in gate" id="gForm"><header>🔒 ${L('구독자 전용', 'Subscribers only')} · ${esc(W)}<button type="button" class="ib" data-x>✕</button></header><div class="body">
+      <div class="g-lead">${L('TOP2 지표는 <b>구독자 전용</b>입니다. 가입한 거래소 UID를 넣으면 무료로 볼 수 있어요.', 'TOP2 indicators are for <b>subscribers only</b>. Enter the UID of the exchange you joined to use them free.')}<br><span class="dim">${L('차트 · 그리기 도구 · 호가 · 누적 체결 · 거래량은 누구나 무료', 'Chart, drawing tools, order book, cumulative trades and volume are free for everyone')}</span></div>
+      <ol class="g-steps">
+        <li><b>${L('거래소 가입', 'Join an exchange')}</b> — ${L('코드', 'code')} <span class="mono">${esc(C.code)}</span> <a href="${esc(C.home)}" target="_blank" rel="noopener">${L('TOP2 거래소 바로가기 ↗', 'TOP2 exchanges ↗')}</a></li>
+        <li><b>${L('UID 입력', 'Enter your UID')}</b> — ${L('거래소 앱 › 내 정보(프로필)에 있는 숫자 UID', 'the number in your exchange app › Profile')}</li>
+      </ol>
+      <div class="g-row"><select id="gEx" aria-label="${L('거래소', 'Exchange')}">${C.exchanges.map(x => `<option>${esc(x)}</option>`).join('')}</select>
+        <input id="gUid" inputmode="numeric" autocomplete="off" placeholder="${L('거래소 UID (예: 12345678)', 'Exchange UID (e.g. 12345678)')}" aria-label="${L('거래소 UID', 'Exchange UID')}"></div>
+      <div id="gMsg" class="g-msg" role="status" aria-live="polite"></div>
+      <div class="dim" style="font-size:11.5px">${L('UID는 이 브라우저 안에서 지문(SHA-256)으로 바꿔 확인합니다. UID 자체는 어디에도 보내지 않습니다.', 'Your UID is checked inside this browser as a SHA-256 fingerprint. The UID itself is never sent anywhere.')}</div></div>
+      <footer><button type="button" class="btn left" id="gTg" hidden>${L('텔레그램으로 UID 보내기 ↗', 'Send UID on Telegram ↗')}</button><button type="button" class="btn" data-x>${L('닫기', 'Close')}</button><button class="btn primary" id="gGo">${L('무료 TOP2 차트 보기', 'View free TOP2 chart')}</button></footer></form>`);
+    const msg = (t, cls = '') => { const m = d.querySelector('#gMsg'); m.className = 'g-msg ' + cls; m.innerHTML = t; };
+    const uidIn = d.querySelector('#gUid'); uidIn.focus();
+    d.querySelector('#gForm').onsubmit = async e => {
+      e.preventDefault();
+      const uid = uidIn.value, ex = d.querySelector('#gEx').value, go = d.querySelector('#gGo');
+      if (!GATE.norm(uid)) { msg(L('UID를 넣어 주세요.', 'Please enter your UID.'), 'neg'); uidIn.focus(); return; }
+      go.disabled = true; msg(L('확인하는 중…', 'Checking…'));
+      const r = await GATE.verify(uid, ex); go.disabled = false;
+      if (r === 'vip' || (r === 'ok' && need !== 2)) { d.close(); return; }
+      if (r === 'ok') { d.close(); gateDialog(what, 2); return; }
+      if (r === 'err') { msg(L('구독 목록을 받지 못했습니다 (', 'Could not load the subscriber list (') + esc(GATE.listErr) + L('). 인터넷 연결을 확인하고 다시 눌러 주세요.', '). Check your connection and try again.'), 'neg'); return; }
+      msg(L(`아직 확인 전인 UID입니다.<br>가입 직후라면 아래 <b>텔레그램으로 UID 보내기</b>를 눌러 주세요. 확인되면 등록해 드리고, 그 뒤 이 창에서 다시 <b>무료 TOP2 차트 보기</b>를 누르면 열립니다.`,
+        `This UID has not been confirmed yet.<br>If you just signed up, tap <b>Send UID on Telegram</b> below. Once we confirm it, tap <b>View free TOP2 chart</b> here again.`), 'neg');
+      const tg = d.querySelector('#gTg'); tg.hidden = false;
+      tg.onclick = () => {
+        const text = L(`[TOP2 차트 구독 신청]\n거래소: ${ex}\nUID: ${uid.trim()}\n코드: ${C.code}`, `[TOP2 chart subscription]\nExchange: ${ex}\nUID: ${uid.trim()}\nCode: ${C.code}`);
+        try { navigator.clipboard.writeText(text).then(() => toast(L('신청 내용이 복사됐습니다 · 텔레그램에 붙여넣기', 'Copied · paste it in Telegram'), 4000), () => {}); } catch {}
+        window.open(C.telegram, '_blank', 'noopener');
+      };
+    };
+  }
+
   // ---------------- 지표 대화상자 ----------------
   function indicatorDialog(inst) {
+    if (!GATE.ind(inst ? inst.type : '*')) { gateDialog('지표'); return; }
+    if (inst && !GATE.show(inst)) { gateDialog('TOP2 실전 지표', 2); return; }
     if (!inst) {
       const d = openDlg(`<div class="in"><header>지표<button class="ib" data-x>✕</button></header><div class="body"><input id="iq" placeholder="지표 검색 (이름 · 영문 약자)">
         <div class="srf" id="icat">${PACK.CATS.map(([k, n]) => `<button type="button" data-c="${k}"${k === 'all' ? ' class="on"' : ''}>${n}</button>`).join('')}</div>
         <div id="il"></div><div class="dim" style="font-size:11.5px">추가한 지표는 차트 왼쪽 위 범례에서 숨기기 · 설정 · 지우기를 할 수 있습니다 (범례 이름을 두 번 누르면 설정). 지표 구성은 모든 종목에 똑같이 적용됩니다.</div></div>
         <footer><button class="btn left" id="iReset">기본 구성으로 되돌리기</button><button class="btn" data-x>닫기</button></footer></div>`);
       let icat = 'all';
-      const paint = q => d.querySelector('#il').innerHTML = Object.entries(CH.TYPES).filter(([k, t]) => q ? (t.name + t.desc + k).toLowerCase().includes(q.toLowerCase()) : icat === 'all' || (icat === 'mine' ? !t.cat : t.cat === icat))
+      const nSec = Object.keys(CH.TYPES).filter(k => GATE.secretType(k)).length;
+      const vipRow = GATE.vip ? '' : `<div class="ind-item ind-vip" data-vip="1"><b>🔒 ${L('TOP2 실전 지표', 'TOP2 pro indicators')} ${nSec}${L('종', '')} · ${L('스캐너', 'scanner')}</b><span>${L('운영자가 실제로 쓰는 지표와 설정 · 승인 회원 전용 (승인 요청)', 'The indicators and settings the operator trades with · approved members only (request)')}</span></div>`;
+      const paint = q => d.querySelector('#il').innerHTML = vipRow + Object.entries(CH.TYPES).filter(([k]) => GATE.vip || !GATE.secretType(k)).filter(([k, t]) => q ? (t.name + t.desc + k).toLowerCase().includes(q.toLowerCase()) : icat === 'all' || (icat === 'mine' ? !t.cat : t.cat === icat))
         .map(([k, t]) => `<div class="ind-item" data-t="${k}"><b>${esc(t.name)}</b><span>${esc(t.desc)}${CH.layout.some(x => x.type === k) ? ' · 추가됨' : ''}</span></div>`).join('');
       paint('');
       d.querySelector('#iq').oninput = e => paint(e.target.value);
       d.querySelector('#icat').onclick = e => { const b = e.target.closest('button[data-c]'); if (!b) return; icat = b.dataset.c; d.querySelectorAll('#icat button').forEach(x => x.classList.toggle('on', x === b)); d.querySelector('#iq').value = ''; paint(''); };
-      d.querySelector('#il').onclick = e => { const it = e.target.closest('.ind-item'); if (!it) return; CH.addIndicator(it.dataset.t); toast(CH.TYPES[it.dataset.t].name + ' 추가'); paint(d.querySelector('#iq').value); };
-      d.querySelector('#iReset').onclick = async () => { d.close(); if (await confirmBox('기본 구성', '지표를 처음 구성(거래량, EMA·MA 450/2000, NWE, TD, 겹침 구간)으로 되돌립니다.')) CH.resetLayout(); };
+      d.querySelector('#il').onclick = e => { if (e.target.closest('[data-vip]')) { d.close(); gateDialog('TOP2 실전 지표', 2); return; } const it = e.target.closest('.ind-item'); if (!it) return; CH.addIndicator(it.dataset.t); toast(CH.TYPES[it.dataset.t].name + ' 추가'); paint(d.querySelector('#iq').value); };
+      d.querySelector('#iReset').onclick = async () => { d.close(); if (await confirmBox('기본 구성', GATE.vip ? '지표를 처음 구성(거래량, EMA·MA 450/2000, NWE, TD, 겹침 구간)으로 되돌립니다.' : '지표를 처음 구성으로 되돌립니다.')) CH.resetLayout(); };
       d.querySelector('#iq').focus();
       return;
     }
@@ -5464,7 +5758,8 @@ const UI = (() => {
   }
 
   // ---------------- 화면 전환·서버 상태·테마 ----------------
-  function setView(v) {
+  function setView(v, quiet) {
+    if (v === 'scan' && !GATE.vip) { if (!quiet) gateDialog('스캐너', 2); v = 'chart'; }
     ST.view = v; save();
     document.querySelectorAll('#views button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
     $('viewChart').hidden = v !== 'chart'; $('viewScan').hidden = v !== 'scan'; $('viewDisc').hidden = v !== 'disc';
@@ -6375,7 +6670,7 @@ const UI = (() => {
   }
 
   async function boot() {
-    applyTheme(); bindTop(); bindList(); bindKeys(); renderWlSel(); setView(ST.view === 'chart' ? 'chart' : ST.view);
+    applyTheme(); bindTop(); bindList(); bindKeys(); renderWlSel(); setView(ST.view === 'chart' ? 'chart' : ST.view, true);
     matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => ST.theme === 'system' && CH.rethemed());
     CH.init($('chart'), $('legend'), { layout: ST.layouts[ST.layoutId] || (ST.layoutId === 'full' ? null : ST.layout), fibTemplate: ST.fibTemplate, log: ST.log, magnet: ST.magnet, cfg: ST.chartCfg, onChange: onChartChange,
       saveLayout: l => { ST.layout = l; ST.layouts[ST.layoutId] = l; save(); }, scanInfo: k => scanIdx[k] || null });
@@ -6417,7 +6712,8 @@ const UI = (() => {
       }
     } catch (e) { console.warn('link', e.message); }
     openChart(ST.key);
-    if (ST.view !== 'chart') setView(ST.view);
+    if (ST.view !== 'chart') setView(ST.view, true);
+    paintGate(); GATE.onChange(gateChanged); GATE.recheck();
     bindSplit();
     pollYahoo(); pollOther(); pollCurInfo();
     if (typeof SCAN !== 'undefined') SCAN.init();
@@ -6427,7 +6723,7 @@ const UI = (() => {
     document.body.insertAdjacentHTML('beforeend', '<div class="chartMsg" style="position:fixed"><div><b>차트 엔진을 불러오지 못했습니다</b>인터넷 연결을 확인하세요. 회사·학교망에서는 cdn.jsdelivr.net, unpkg.com 접속이 막혀 있을 수 있습니다.</div></div>');
   }
 
-  return { MKT, SYNC, alpacaDialog, boot, libFailed, toast, openChart, useLayout, openSearch, indicatorDialog, drawingDialog, chartContext, legendContext, showMenuAt, renderTv, TOOL_DEF, TOOL_GROUPS, setScanResults, setDiscResults, newListFrom, curList, setView,
+  return { MKT, SYNC, alpacaDialog, boot, gateDialog, libFailed, toast, openChart, useLayout, openSearch, indicatorDialog, drawingDialog, chartContext, legendContext, showMenuAt, renderTv, TOOL_DEF, TOOL_GROUPS, setScanResults, setDiscResults, newListFrom, curList, setView,
     confirmBox, download, fpx, fpc, fbig, esc, px, ST, save, tvSymbol, get scan() { return scan; }, get disc() { return disc; } };
 })();
 
@@ -6607,6 +6903,7 @@ const SCAN = (() => {
     return null;
   }
   async function run() {
+    if (!GATE.vip) { UI.gateDialog('스캐너', 2); return; }
     const o = opts();
     if (o.market === 'watch') o.keys = UI.curList().items.filter(x => !x.startsWith('###'));
     if (o.market === 'disc') o.keys = UI.disc.rows.map(r => r.key);

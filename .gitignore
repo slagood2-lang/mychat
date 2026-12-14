@@ -1,3 +1,4 @@
 data/
 chart_server.log*
 __pycache__/
+tests/shot_*.png

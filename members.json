@@ -1,0 +1,12 @@
+{
+  "note": "TOP2 회원 UID 지문 목록 (SHA-256). UID 원문은 올리지 마세요. lock 이 false 면 잠금 꺼짐(누구나 전부), true 면 uids = 기본 지표 · vip = 실전 지표와 스캐너까지.",
+  "updated": "2026-12-14",
+  "lock": true,
+  "uids": [
+    "38e91437ca7d7cd788c2b3da44c8cdaf0028987b1c9c64defbe17016eb9bd43f",
+    "9769481951050ecace9413442c32f9d793248691a786eca012aedb81a4e39c46"
+  ],
+  "vip": [
+    "9769481951050ecace9413442c32f9d793248691a786eca012aedb81a4e39c46"
+  ]
+}
