@@ -1337,9 +1337,9 @@ const ADV = (() => {
     for (let k = 0; k < n; k++) flush(k, N, mL[k] + mS[k]);
     let max = 0; for (const s of segs) if (s[3] > max) max = s[3];
     const price = k => Math.exp(l0 + (k + 0.5) * sp), edge = k => Math.exp(l0 + k * sp), kp = bin(px);
-    // 중요 위치: 주변보다 많이 쌓인 봉우리를 위·아래에서 큰 순으로
+    // 중요 위치 (현재가 ±20% 안): 주변보다 많이 쌓인 봉우리를 위·아래에서 큰 순으로
     const peaks = (arr, f) => { const o = []; for (let k = 0; k < n; k++) { if (!arr[k] || !f(k)) continue; let ok = true, sum = 0; for (let j = Math.max(0, k - 3); j <= Math.min(n - 1, k + 3); j++) { if (arr[j] > arr[k]) ok = false; sum += arr[j]; } if (ok) o.push({ p: price(k), usd: sum }); } return o.sort((x, y) => y.usd - x.usd); };
-    return { segs, max, sp, edge, n, from, src: used > (N - from) * 0.3 ? 'oi' : 'vol', oiBars: used, up: peaks(mS, k => k > kp).slice(0, 5), dn: peaks(mL, k => k < kp).slice(0, 5), mL, mS };
+    return { segs, max, sp, edge, n, from, src: used > (N - from) * 0.3 ? 'oi' : 'vol', oiBars: used, up: peaks(mS, k => k > kp && price(k) < px * 1.2).slice(0, 5), dn: peaks(mL, k => k < kp && price(k) > px * 0.8).slice(0, 5), mL, mS };
   }
 
   // ---- RSI 다이버전스: 확정된 두 저점(고점) 비교. 확정은 오른쪽 k봉 뒤 → 신호는 그 봉에 찍음 ----
