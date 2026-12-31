@@ -43,6 +43,7 @@ const sym = (s, base, ct = 'PERPETUAL', ut = 'COIN') => ({ symbol: s, baseAsset:
     unknown.add(u.host + u.pathname);
     return route.fulfill({ status: 404, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: '{}' });
   });
+  await page.addInitScript(() => { if (!localStorage.getItem('top2.member')) localStorage.setItem('top2.member', JSON.stringify({ h: 'x', lvl: 2 })); });
   await page.goto('http://app.test/index.html');
   await page.waitForFunction(() => typeof CH !== 'undefined' && CH.data && CH.data.N > 100, null, { timeout: 30000 });
   await page.waitForTimeout(1500);

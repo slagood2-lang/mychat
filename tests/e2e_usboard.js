@@ -58,6 +58,7 @@ const boardRow = s => { const [p, pc, dv] = PX[s]; const q = p + (tick % 5) * 0.
     if (sessionStorage.getItem('seeded')) return; sessionStorage.setItem('seeded', '1');
     localStorage.setItem('mc.useLocal', '1'); localStorage.removeItem('mc.srchF'); localStorage.removeItem('mc.usbTab');
   });
+  await page.addInitScript(() => { if (!localStorage.getItem('top2.member')) localStorage.setItem('top2.member', JSON.stringify({ h: 'x', lvl: 2 })); });
   await page.goto('http://app.test/index.html', { waitUntil: 'domcontentloaded' });
   await page.waitForFunction(() => typeof UI !== 'undefined' && DS.srv.ok === true, null, { timeout: 30000 });
   await page.evaluate(() => { const L = UI.curList(); L.items.unshift('YAHOO:NVDA', 'YAHOO:SPY', 'BINANCE:BTCUSDT'); UI.save(); UI.openChart('YAHOO:NVDA'); });

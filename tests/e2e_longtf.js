@@ -47,6 +47,7 @@ async function run(list0) {
     localStorage.clear();
     localStorage.setItem('mc.v1', JSON.stringify({ lists, active: 0, tf: '1d', key: 'BINANCE:BTCUSDT', sideTab: 'wl', view: 'chart' }));
   }, [list0]);
+  await page.addInitScript(() => { if (!localStorage.getItem('top2.member')) localStorage.setItem('top2.member', JSON.stringify({ h: 'x', lvl: 2 })); });
   await page.goto('http://app.test/index.html');
   await page.waitForFunction(() => typeof CH !== 'undefined' && CH.data && CH.data.N > 500 && UI.ST.tf === '1d', null, { timeout: 30000 });
   await page.waitForTimeout(800);
