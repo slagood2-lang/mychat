@@ -13,5 +13,5 @@ const f=feats(d);let bad={};for(const n of [1500,2222,3100,4000]){const g=feats(
 let R={};for(let s=1;s<=12;s++){const q=walk(5000,s*97),g=feats(q);for(const k in g.o)for(let i=250;i<q.N;i++)if(g.o[k][i]){const x=sim(q,g.atr,i,g.o[k][i],2,1,120,0);if(x){(R[k]||=[0,0]);R[k][0]+=x.w;R[k][1]++}}}
 console.log('무작위 시세 승률 (50 근처여야 함)',Object.entries(R).map(([k,[w,n]])=>k+' '+(100*w/n).toFixed(1)+'/'+n).join('  '));
 console.time('liq');const q=ADV.liquidation(d,{});console.timeEnd('liq');console.log(q.segs.length,q.n,q.up,q.dn);
-for(const L of [8,13,21]){const e=ADV.elliott(d,L);console.log(L,e.waves.length,e.waves.filter(x=>x.kind=='imp').length,e.cur&&[e.cur.next,e.cur.targets,e.cur.inval])}
+for(const L of [8,13,21])console.log(L,ADV.elliottAll(d,L).waves.map(w=>w.n).join(', '));
 console.log(ADV.profile(d,4850,4999,24,70).poc)}

@@ -33,9 +33,9 @@ let pass = 0, fail = 0; const ok = (n, v, x = '') => { v ? pass++ : fail++; cons
   }
   let p = await open(2, { tf: '4h', key: 'BINANCE:BTCUSDT', layoutId: 'live', layout: [{ id: 'vol_1', type: 'vol', visible: true, p: {} }, { id: 'ema_1', type: 'ema', visible: true, p: { len: 77 } }] });
   let lay = await p.evaluate(() => CH.layout.map(x => x.type + (x.p.len || '')));
-  ok('쓰던 지표 그대로 + 자동 분석 4종 한 번 추가', lay[0] === 'vol' && lay[1] === 'ema77' && ['harmpro', 'elliott', 'liq', 'combo'].every(t => lay.filter(x => x === t).length === 1), lay.join());
+  ok('쓰던 지표 그대로 + 자동 분석 6종 한 번 추가', lay[0] === 'vol' && lay[1] === 'ema77' && ['harmpro', 'elliott', 'liq', 'combo', 'chartpat', 'overlap'].every(t => lay.filter(x => x === t).length === 1), lay.join());
   await p.screenshot({ path: '/tmp/auto1.png' });
-  const T = ['combo', 'harmpro', 'harm', 'elliott', 'liq', 'vpfr', 'vplux', 'smc', 'rsidiv', 'cmstoch', 'squeeze', 'cvd', 'hashrib', 'nvts'];
+  const T = ['combo', 'harmpro', 'harm', 'elliott', 'chartpat', 'overlap', 'liq', 'vpfr', 'vplux', 'smc', 'rsidiv', 'cmstoch', 'squeeze', 'cvd', 'hashrib', 'nvts'];
   for (const t of T) { const r = await p.evaluate(async t => { for (const x of [...CH.layout]) CH.removeIndicator(x); const i = CH.addIndicator(t); await new Promise(r => setTimeout(r, 900)); const e = document.querySelector(`#legend .lg-row[data-id="${i.id}"]`); return { err: e.classList.contains('err'), v: e.querySelector('.vals').textContent.trim() }; }, t); ok(t + ' · ' + r.v.slice(0, 90), !r.err && r.v && !/못함|불러오는/.test(r.v), JSON.stringify(r)); await p.screenshot({ path: `/tmp/a_${t}.png` }); }
   // 실시간: 0.2초마다 쉬지 않고 시세가 와도 지표가 약 1초마다 다시 계산되는지 · 미결제약정이 늘면 히트맵에 들어가는지
   { await p.evaluate(() => { for (const x of [...CH.layout]) CH.removeIndicator(x); CH.addIndicator('liq'); }); await p.waitForTimeout(1500);
@@ -56,13 +56,13 @@ let pass = 0, fail = 0; const ok = (n, v, x = '') => { v ? pass++ : fail++; cons
   await p.reload(); await p.waitForFunction(() => typeof CH !== 'undefined' && CH.data && CH.data.N > 100); await p.waitForTimeout(800);
   ok('새로 열어도 꺼진 채 · 다시 추가 안 함', await p.evaluate(() => CH.layout.filter(x => x.type !== 'vol').length === 1 && !CH.layout.find(x => x.type === 'liq').visible), JSON.stringify(await p.evaluate(() => CH.layout.map(x => x.type + x.visible))));
   // 미래를 안 보는지: 잘라서 계산해도 같은 신호
-  ok('미래 봉을 안 봄 (종합 · 하모닉 · 다이버전스)', await p.evaluate(() => { const D = CH.data, mk = n => ({ T: D.T.slice(0, n), O: D.O.slice(0, n), H: D.H.slice(0, n), L: D.L.slice(0, n), C: D.C.slice(0, n), V: D.V.slice(0, n), N: n, tfSec: 14400 }), f = (d, n) => JSON.stringify([ADV.combo(d).filter(x => x.i < n).map(x => [x.i, x.dir]), ADV.harmonics(d).filter(h => h.sig != null && h.sig < n).map(h => [h.sig, h.pat]), ADV.divergence(d).list.filter(x => x.sig < n).map(x => [x.sig, x.dir])]); const full = mk(D.N); return [700, 1001, 1313, 1400].every(n => n >= D.N || f(full, n) === f(mk(n), n)); }));
+  ok('미래 봉을 안 봄 (종합 · 하모닉 · 다이버전스 · 엘리엇 · 차트 패턴 · 겹침)', await p.evaluate(() => { const D = CH.data, mk = n => ({ T: D.T.slice(0, n), O: D.O.slice(0, n), H: D.H.slice(0, n), L: D.L.slice(0, n), C: D.C.slice(0, n), V: D.V.slice(0, n), N: n, tfSec: 14400 }), f = (d, n) => JSON.stringify([ADV.combo(d).filter(x => x.i < n).map(x => [x.i, x.dir]), ADV.harmonics(d).filter(h => h.sig != null && h.sig < n).map(h => [h.sig, h.pat]), ADV.divergence(d).list.filter(x => x.sig < n).map(x => [x.sig, x.dir]), ADV.waveSignals(d).filter(x => x.sig < n).map(x => [x.sig, x.k]), ADV.chartPatterns(d).filter(x => x.sig != null && x.sig < n).map(x => [x.sig, x.k]), ADV.overlaps(d).filter(x => x.i < n).map(x => [x.i, x.k])]); const full = mk(D.N); return [700, 1001, 1313, 1400].every(n => n >= D.N || f(full, n) === f(mk(n), n)); }));
   // 간격 바꾸기 · 로그/일반
   for (const tf of ['1h', '1d', '1w', '1M']) { await p.evaluate(tf => { for (const t of ['combo', 'harmpro', 'elliott', 'vpfr', 'smc', 'cmstoch']) if (!CH.layout.some(x => x.type === t)) CH.addIndicator(t); return CH.load('BINANCE:BTCUSDT', tf); }, tf); await p.waitForTimeout(700); ok(tf + ' 봉에서 오류 없음', await p.evaluate(() => !document.querySelector('#legend .lg-row.err'))); }
-  await p.click('#indBtn'); await p.click('#icat button[data-c="auto"]'); ok('지표 창 자동 분석 14종', await p.evaluate(() => document.querySelectorAll('#il .ind-item[data-t]').length) === 14);
+  await p.click('#indBtn'); await p.click('#icat button[data-c="auto"]'); ok('지표 창 자동 분석 16종', await p.evaluate(() => document.querySelectorAll('#il .ind-item[data-t]').length) === 16);
   // 회원 (승인 전): 종합·PRO는 잠김
-  p = await open(1); ok('일반 회원: 종합·PRO 숨김, 나머지는 보임', await p.evaluate(() => { const t = [...document.querySelectorAll('#legend .lg-row')].map(x => x.textContent).join(); return !/종합 신호|하모닉 PRO/.test(t) && /엘리엇/.test(t); }));
-  await p.click('#autoBtn'); ok('일반 회원 메뉴에 🔒', await p.evaluate(() => [...document.querySelectorAll('.menu button')].filter(x => x.textContent.includes('🔒')).length === 2));
+  p = await open(1); ok('일반 회원: 종합·PRO 숨김, 나머지는 보임', await p.evaluate(() => { const t = [...document.querySelectorAll('#legend .lg-row')].map(x => x.textContent).join(); return !/종합 신호|하모닉 PRO|겹침 자리/.test(t) && /엘리엇/.test(t); }));
+  await p.click('#autoBtn'); ok('일반 회원 메뉴에 🔒', await p.evaluate(() => [...document.querySelectorAll('.menu button')].filter(x => x.textContent.includes('🔒')).length === 3));
   p = await open(0); await p.click('#autoBtn'); ok('회원 아님: 구독 창', await p.evaluate(() => !!document.querySelector('dialog[open] #gTg')));
   ok('화면 오류 0', !errs.length, errs.slice(0, 5).join('\n')); console.log(`${pass} 통과 · ${fail} 실패`); await b.close(); process.exit(fail ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
