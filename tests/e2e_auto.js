@@ -15,7 +15,7 @@ let pass = 0, fail = 0; const ok = (n, v, x = '') => { v ? pass++ : fail++; cons
     const ctx = await b.newContext({ viewport: { width: 1600, height: 950 } }), page = await ctx.newPage();
     page.on('pageerror', e => errs.push('PAGE ' + e.message)); page.on('console', m => { if (m.type() === 'error' && !/Failed to load|ERR_/.test(m.text())) errs.push(m.text().slice(0, 300)); });
     await page.addInitScript(([lvl, store]) => { if (localStorage.t) return; localStorage.t = 1; if (lvl) localStorage.setItem('top2.member', JSON.stringify({ h: 'x', lvl })); if (store) localStorage.setItem('mc.v1', JSON.stringify(store)); }, [lvl, store]);
-    await page.routeWebSocket(/.*/, () => {});
+    await page.routeWebSocket(/.*/, ws => { if (/@kline_/.test(ws.url())) page.feed = ws; });
     await page.route('**/*', async route => {
       const u = new URL(route.request().url()), json = o => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(o) });
       if (u.host === 'app.test' && u.pathname.endsWith('.html')) return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: fs.readFileSync(HTML) });
@@ -23,6 +23,7 @@ let pass = 0, fail = 0; const ok = (n, v, x = '') => { v ? pass++ : fail++; cons
       if (u.pathname.endsWith('/exchangeInfo')) return json({ symbols: [sym('BTCUSDT', 'BTC'), sym('ETHUSDT', 'ETH')] });
       if (u.pathname.endsWith('/klines')) return json(kl(u));
       if (u.pathname.endsWith('/ticker/24hr')) return json(['BTCUSDT', 'ETHUSDT'].map(s => ({ symbol: s, lastPrice: '60000', priceChangePercent: '1.23', quoteVolume: '5000000000', openPrice: '59000' })));
+      if (u.pathname.endsWith('/v5/market/tickers')) { page.oiCalls = (page.oiCalls || 0) + 1; return json({ retCode: 0, time: Date.now(), result: { list: [{ symbol: 'BTCUSDT', openInterest: String(page.oiNow || 91000) }] } }); }
       if (u.pathname.endsWith('/open-interest')) return json({ retCode: 0, result: { list: Array.from({ length: 200 }, (_, i) => ({ openInterest: String(90000 + 3000 * Math.sin(i / 5)), timestamp: String(Math.floor(Date.now() / 144e5) * 144e5 - i * 144e5) })), nextPageCursor: '' } });
       if (u.pathname.endsWith('/hashrate/all')) return json({ hashrates: Array.from({ length: 1500 }, (_, i) => ({ timestamp: Math.floor(Date.now() / 864e5) * 86400 - (1500 - i) * 86400, avgHashrate: 6e20 * (1 + 0.2 * Math.sin(i / 45)) + i * 1e17 })) });
       if (u.pathname.endsWith('/v1/nvts')) return json(Array.from({ length: 1400 }, (_, i) => ({ unixTs: Math.floor(Date.now() / 864e5) * 86400 - (1407 - i) * 86400, nvts: 100 + 60 * Math.sin(i / 60) })));
@@ -36,7 +37,17 @@ let pass = 0, fail = 0; const ok = (n, v, x = '') => { v ? pass++ : fail++; cons
   await p.screenshot({ path: '/tmp/auto1.png' });
   const T = ['combo', 'harmpro', 'harm', 'elliott', 'liq', 'vpfr', 'vplux', 'smc', 'rsidiv', 'cmstoch', 'squeeze', 'cvd', 'hashrib', 'nvts'];
   for (const t of T) { const r = await p.evaluate(async t => { for (const x of [...CH.layout]) CH.removeIndicator(x); const i = CH.addIndicator(t); await new Promise(r => setTimeout(r, 900)); const e = document.querySelector(`#legend .lg-row[data-id="${i.id}"]`); return { err: e.classList.contains('err'), v: e.querySelector('.vals').textContent.trim() }; }, t); ok(t + ' · ' + r.v.slice(0, 90), !r.err && r.v && !/못함|불러오는/.test(r.v), JSON.stringify(r)); await p.screenshot({ path: `/tmp/a_${t}.png` }); }
-  const names = await p.evaluate(() => ADV.PAT.map(x => x.n).join()); ok('가틀리 → 대틀릭 이름', /대틀릭/.test(names) && !/가틀/.test(names));
+  // 실시간: 0.2초마다 쉬지 않고 시세가 와도 지표가 약 1초마다 다시 계산되는지 · 미결제약정이 늘면 히트맵에 들어가는지
+  { await p.evaluate(() => { for (const x of [...CH.layout]) CH.removeIndicator(x); CH.addIndicator('liq'); }); await p.waitForTimeout(1500);
+    const k = series('4h'), last = k[k.length - 1], px = +last[4], send = c => p.feed && p.feed.send(JSON.stringify({ e: 'kline', s: 'BTCUSDT', k: { t: last[0], T: last[6], i: '4h', o: last[1], h: String(Math.max(+last[2], c)), l: String(Math.min(+last[3], c)), c: String(c), v: last[5], q: last[7], n: 100, V: last[9], Q: last[10], x: false } }));
+    const sum = () => p.evaluate(() => { const q = CH.debugInd('liq'); return { s: [...q.mL].reduce((a, b) => a + b, 0) + [...q.mS].reduce((a, b) => a + b, 0), oi: q.liveOi && q.liveOi.oi, px: CH.data.C.at(-1), info: document.querySelector('#legend').textContent }; });
+    await p.evaluate(() => { window.__n = 0; window.__q = null; window.__i = setInterval(() => { const q = CH.debugInd('liq'); if (q !== window.__q) { window.__q = q; window.__n++; } }, 50); });
+    for (let i = 0; i < 20; i++) { send(px * (1 + (i % 5) * 1e-4)); await p.waitForTimeout(200); } const s1 = await sum(), n = await p.evaluate(() => window.__n); ok('시세가 쉬지 않고 와도 지표를 약 1초마다 다시 계산 (4초에 ' + n + '번)', n >= 4 && n <= 9 && s1.px !== px, JSON.stringify(s1));
+    p.oiNow = 140000; for (let i = 0; i < 60; i++) { send(px * (1 + (i % 5) * 1e-4)); await p.waitForTimeout(200); } const s2 = await sum(); ok('미결제약정이 늘면 히트맵에 바로 쌓임', s2.oi === 140000 && s2.s > s1.s * 1.02 && /실시간 \d\d:\d\d:\d\d/.test(s2.info), JSON.stringify([s1.s, s2.s, s2.oi, s2.info.slice(0, 200)]));
+    const c0 = await p.evaluate(() => CH.debugInd('liq').up[0].p); send(c0 * 1.003); await p.waitForTimeout(1600); ok('가격이 지나간 청산 자리는 바로 사라짐', await p.evaluate(c => { const q = CH.debugInd('liq'); return !q.up.some(x => Math.abs(x.p / c - 1) < 1e-3); }, c0)); }
+  // 매물대: 중요한 구간만
+  { const r = await p.evaluate(async () => { const o = {}; for (const t of ['vpfr', 'vplux']) { const i = CH.addIndicator(t); await new Promise(r => setTimeout(r, 400)); const q = CH.debugInd(t); o[t] = { n: q.nd.length, poc: q.r.poc >= q.nd[0].lo && q.r.poc <= q.nd[0].hi, rows: q.nd.reduce((a, x) => a + x.b - x.a + 1, 0) / q.r.rows, sep: q.nd.every((x, k) => q.nd.every((y, j) => j === k || x.a > y.b || x.b < y.a)) }; CH.removeIndicator(i); } return o; }); ok('매물대는 중요한 구간만 (1~3곳 · POC 포함 · 안 겹침)', ['vpfr', 'vplux'].every(t => r[t].n >= 1 && r[t].n <= 3 && r[t].poc && r[t].sep && r[t].rows < 0.62), JSON.stringify(r)); }
+  const names = await p.evaluate(() => [...ADV.PAT, ...ADV.PAT2].map(x => x.n).join()); ok('하모닉 26종', names.split(',').length === 26); ok('가틀리 → 대틀릭 이름', /대틀릭/.test(names) && !/가틀/.test(names));
   // 켜고 끄기 메뉴
   const click = async n => { await p.click('#autoBtn'); await p.click(`.menu button:has-text("${n}")`); await p.waitForTimeout(300); };
   await p.evaluate(() => { for (const x of [...CH.layout]) CH.removeIndicator(x); });
