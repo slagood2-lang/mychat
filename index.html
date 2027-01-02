@@ -145,10 +145,14 @@ button{cursor:pointer}
 .lg-tog{pointer-events:auto;align-self:flex-start;border:1px solid var(--line);background:color-mix(in srgb,var(--chart-bg) 80%,transparent);color:var(--muted);font:11px var(--f-mono);border-radius:4px;padding:0 6px;margin-top:2px;line-height:18px}
 .lg-tog:hover{color:var(--fg)}
 .folded .lg-rows{display:none}
+.lg-grp{pointer-events:auto;display:inline-flex;align-items:center;gap:6px;align-self:flex-start;border:1px solid var(--line);background:color-mix(in srgb,var(--chart-bg) 85%,transparent);color:var(--fg);font:600 11.5px var(--f-body);border-radius:4px;padding:2px 8px;margin:4px 0 1px -4px;cursor:pointer}
+.lg-grp:hover{background:var(--chip)}
+.lg-grp i{font:normal 11px var(--f-mono);color:var(--muted)}
+.lg-grp.off{color:var(--muted)}
 body:not([data-view="chart"]) .chart-only{display:none!important}
 .lg-row{display:flex;align-items:center;gap:6px;font-size:12px;pointer-events:auto;width:max-content;max-width:100%;padding:1px 4px;margin-left:-4px;border-radius:4px;border:1px solid transparent}
 .lg-row:hover{border-color:var(--line);background:color-mix(in srgb,var(--chart-bg) 85%,transparent)}
-#legend.through .lg-row,#legend.through .lg-main{pointer-events:none}
+#legend.through .lg-row,#legend.through .lg-grp,#legend.through .lg-main{pointer-events:none}
 .lg-row .nm{color:var(--fg)}
 .lg-row.off .nm,.lg-row.off .vals{opacity:.45}
 .lg-row .vals{font:11.5px var(--f-mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:46vw}
@@ -5164,6 +5168,14 @@ const CH = (() => {
   }
 
   // ---------------- 범례 ----------------
+  const groupOf = inst => { const T = TYPES[inst.type]; return !T ? '' : T.cat === 'auto' ? 'auto' : T.pane ? 'pane' : 'base'; };   // pane = 아래 칸 지표(거래량·OI…)는 묶음에 안 넣음
+  const groupInsts = g => handles.filter(h => h.inst && groupOf(h.inst) === g).map(h => h.inst);
+  // 묶음째 켜고 끄기: 끌 때 켜져 있던 것만 표시(gOff)해 두었다가 켤 때 그것만 되돌림
+  function toggleGroup(g, on) {
+    const L = groupInsts(g), v = on ?? !L.some(x => x.visible), mark = L.some(x => x.gOff);
+    for (const x of L) { if (!v) { if (x.visible) { x.visible = false; x.gOff = true; } } else { if (!mark || x.gOff) x.visible = true; delete x.gOff; } }
+    changedLayout(); return v;
+  }
   function buildLegend() {
     if (!legend) return;
     const ICON = { eye: '<svg viewBox="0 0 16 16" width="14" height="14"><path d="M1 8s2.5-5 7-5 7 5 7 5-2.5 5-7 5-7-5-7-5z" fill="none" stroke="currentColor"/><circle cx="8" cy="8" r="2" fill="currentColor"/></svg>',
@@ -5176,6 +5188,9 @@ const CH = (() => {
         <span class="act"><button data-a="vis" title="${h.inst.visible ? '숨기기' : '보이기'}">${h.inst.visible ? ICON.eye : ICON.off}</button><button data-a="set" title="설정">${ICON.gear}</button><button data-a="del" title="지우기">${ICON.x}</button></span></div>`;
     };
     const main = handles.filter(h => !h.inst || h.hidden || !h.pane);
+    // 두 묶음: 기본 지표(이동평균·실전 지표) / 자동 분석. 머리줄을 누르면 묶음째 켜고 끔. 묶음으로 끈 동안은 줄을 접어 둠
+    const grp = (g, n) => { const rows = main.filter(h => h.inst && (groupOf(h.inst) === g || (g === 'base' && groupOf(h.inst) === 'pane'))), L = groupInsts(g), on = L.filter(x => x.visible).length, shut = !on && L.some(x => x.gOff);
+      return !rows.length ? '' : (L.length ? `<button class="lg-grp${on ? '' : ' off'}" data-a="grp" data-g="${g}" title="${n} 묶음 한꺼번에 ${on ? '끄기' : '켜기'}">${on ? ICON.eye : ICON.off}<span>${n}</span><i>${on ? `${on}/${L.length}` : '꺼짐'}</i></button>` : '') + (shut ? '' : rows.map(row).join('')); };
     const byPane = {};
     for (const h of handles) if (h.pane) (byPane[h.pane] ||= []).push(h);
     const name = DS.nameOf(S.key), m = DS.meta[S.key] || {};
@@ -5184,7 +5199,7 @@ const CH = (() => {
       <div class="lg-main"><b class="sym">${esc(DS.label(S.key))}</b><span class="dim"> · ${DS.TF_NAME[S.tf]} · ${esc(m.exchangeName || DS.sourceLabel(S.key))}</span>${name ? `<span class="dim nm2"> · ${esc(name)}</span>` : ''}${segNote()}
         <span class="ohlc"></span><span class="fund" title="펀딩비 (다음 정산까지 남은 시간)"></span><span class="live dim"><i class="pulse${S.stream && S.stream.kind === '실시간' ? ' rt' : ''}"></i>${esc(S.status)}</span>${altChip()}</div>
       <button class="lg-tog" data-a="fold" title="${fold ? '지표 범례 펼치기' : '지표 범례 접기'}">${fold ? '▸' : '▾'} ${main.length}</button>
-      <div class="lg-rows">${main.map(row).join('')}</div></div>` +
+      <div class="lg-rows">${grp('base', '기본 지표')}${grp('auto', '자동 분석')}</div></div>` +
       Object.entries(byPane).map(([p, hs]) => `<div class="lg-pane" data-pane="${p}">${hs.map(row).join('')}</div>`).join('');
     requestAnimationFrame(placeLegends);
     updateLegendValues(null);
@@ -5357,9 +5372,10 @@ const CH = (() => {
     legend.addEventListener('click', e => {
       const alt = e.target.closest('button[data-alt]'); if (alt) { UI.openChart(alt.dataset.alt); return; }
       const b = e.target.closest('button[data-a]'); if (!b) return;
+      if (b.dataset.a === 'grp') { toggleGroup(b.dataset.g); return; }
       if (b.dataset.a === 'fold') { try { localStorage.setItem('mc.fold', isFolded() ? '0' : '1'); } catch {} buildLegend(); return; }
       const id = b.closest('.lg-row').dataset.id, inst = layout.find(x => x.id === id); if (!inst) return;
-      if (b.dataset.a === 'vis') { inst.visible = !inst.visible; changedLayout(); }
+      if (b.dataset.a === 'vis') { inst.visible = !inst.visible; delete inst.gOff; changedLayout(); }
       if (b.dataset.a === 'del') { layout = layout.filter(x => x !== inst); changedLayout(); }
       if (b.dataset.a === 'set') UI.indicatorDialog(inst);
     });
@@ -5403,7 +5419,7 @@ const CH = (() => {
   function goLatest() { chart && chart.timeScale().scrollToRealTime(); }
   function fit() { fitBars(); }
 
-  return { changedLayout, debugInd: t => { const h = handles.find(x => x.inst && x.inst.type === t); return h && h.debug ? h.debug() : null; }, setTopExtra: f => { topExtra = f; }, init, load, render, undo, redo, setLayout, debugOverlay: id => overlay && overlay.layers.get(id), FULL_LAYOUT, DEFAULT_LAYOUT, addDrawing, duplicate, finishCreate, POLY, TOOL_N, toggleIndicator, removeIndicator, autoScale, selectDrawing, FIBEXT_LEVELS, FIBCH_LEVELS, setLog, setScale, setConfig, setRange, setLocked, setHidden, CFG_DEFAULT, get cfg() { return cfg; }, setMagnet, setTool, deleteSelected, clearDrawings, cancelCreate, addIndicator, updateIndicator, resetLayout,
+  return { changedLayout, toggleGroup, groupOn: g => { const L = groupInsts(g); return L.length ? L.some(x => x.visible) : null; }, debugInd: t => { const h = handles.find(x => x.inst && x.inst.type === t); return h && h.debug ? h.debug() : null; }, setTopExtra: f => { topExtra = f; }, init, load, render, undo, redo, setLayout, debugOverlay: id => overlay && overlay.layers.get(id), FULL_LAYOUT, DEFAULT_LAYOUT, addDrawing, duplicate, finishCreate, POLY, TOOL_N, toggleIndicator, removeIndicator, autoScale, selectDrawing, FIBEXT_LEVELS, FIBCH_LEVELS, setLog, setScale, setConfig, setRange, setLocked, setHidden, CFG_DEFAULT, get cfg() { return cfg; }, setMagnet, setTool, deleteSelected, clearDrawings, cancelCreate, addIndicator, updateIndicator, resetLayout,
     rethemed, screenshot, redraw, addImage, saveDrawings, saveFibTemplate, goLatest, fit, TYPES, FIB_DEFAULT,
     get state() { return S; }, get layout() { return layout; }, get drawings() { return draw; }, get chart() { return chart; }, get data() { return D; },
     setToolStyles, reloadDrawings: () => { if (draw.creating || draw.drag) return false; loadDrawings(); drawPrim && drawPrim.update(); onChange('select'); return true; },
@@ -6475,10 +6491,11 @@ const UI = (() => {
   function autoMenu(anchor) {
     if (!GATE.ok) { gateDialog('지표'); return; }
     const of = t => CH.layout.filter(x => x.type === t), on = t => of(t).some(x => x.visible);
-    showMenu(anchor, AUTO.map(([t, n]) => { const lock = !GATE.vip && GATE.secretType(t); return [(lock ? '🔒 ' : on(t) ? '✓ ' : '　 ') + n, () => {
+    const g = (k, n) => { const v = CH.groupOn(k); return v == null ? [] : [[`${v ? '■' : '□'} ${n} 모두 ${v ? '끄기' : '켜기'}`, () => toast(`${n} ${CH.toggleGroup(k) ? '켬' : '끔'}`)]]; }, head = [...g('auto', '자동 분석'), ...g('base', '기본 지표')];
+    showMenu(anchor, [...head, ...(head.length ? ['-'] : []), ...AUTO.map(([t, n]) => { const lock = !GATE.vip && GATE.secretType(t); return [(lock ? '🔒 ' : on(t) ? '✓ ' : '　 ') + n, () => {
       if (lock) { gateDialog('TOP2 실전 지표', 2); return; }
-      const L = of(t), v = !on(t); if (!L.length) CH.addIndicator(t); else { L.forEach(x => { x.visible = v; }); CH.changedLayout(); }
-      toast(`${n} ${v ? '켬' : '끔'}`); }]; }));
+      const L = of(t), v = !on(t); if (!L.length) CH.addIndicator(t); else { L.forEach(x => { x.visible = v; delete x.gOff; }); CH.changedLayout(); }
+      toast(`${n} ${v ? '켬' : '끔'}`); }]; })]);
   }
 
   // ---------------- 지표 대화상자 ----------------
@@ -7377,8 +7394,8 @@ const UI = (() => {
     const paintIndOff = () => { const off = !!(ST.indOff && ST.indOff[ST.layoutId]); $('indOffBtn').classList.toggle('on', off); $('indOffBtn').title = off ? '지표 다시 켜기' : '지표 모두 끄기'; };
     $('indOffBtn').onclick = () => {
       ST.indOff ||= {}; const L = CH.layout, was = ST.indOff[ST.layoutId];
-      if (was) { for (const x of L) if (was.includes(x.id)) x.visible = true; delete ST.indOff[ST.layoutId]; }
-      else { const on = L.filter(x => x.visible).map(x => x.id); if (!on.length) { toast('켜져 있는 지표가 없습니다'); return; } ST.indOff[ST.layoutId] = on; for (const x of L) x.visible = false; }
+      if (was) { for (const x of L) if (was.includes(x.id)) { x.visible = true; delete x.gOff; } delete ST.indOff[ST.layoutId]; }
+      else { const on = L.filter(x => x.visible).map(x => x.id); if (!on.length) { toast('켜져 있는 지표가 없습니다'); return; } ST.indOff[ST.layoutId] = on; for (const x of L) { if (x.visible) x.gOff = true; x.visible = false; } }
       ST.layout = ST.layouts[ST.layoutId] = CH.setLayout(L); save(); paintIndOff();
     };
     paintIndOff();
